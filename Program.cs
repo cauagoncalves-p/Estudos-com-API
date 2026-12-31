@@ -50,6 +50,13 @@ app.MapGet("equipamentos/total", async (AppDbContext db) =>
     return Results.Ok(new { total });
 });
 
+// GET /equipamentos/excluidos -> lista só os excluídos
+app.MapGet("/equipamentos/excluidos", async (AppDbContext db) =>
+{
+    var lista = await db.Equipamentos.IgnoreQueryFilters().Where(e => e.Excluido).ToListAsync();
+    return Results.Ok(lista);
+});
+
 // POST /equipamentos -> cria um novo
 app.MapPost("/equipamentos", async (Equipamento novo, AppDbContext db) =>
 {
@@ -67,7 +74,6 @@ app.MapPost("/equipamentos", async (Equipamento novo, AppDbContext db) =>
     if (nomeExiste) {
         return Results.Conflict("Nome já está no banco de dados");
     }
-
     novo.Id = 0;
     db.Equipamentos.Add(novo);
     await db.SaveChangesAsync();
@@ -77,9 +83,9 @@ app.MapPost("/equipamentos", async (Equipamento novo, AppDbContext db) =>
 });
 
 // POST /equipamentos/3/restaurar
-app.MapPost("/equipamentos/{id:int}/restaurar", (int id) =>
+app.MapPost("/equipamentos/{id:int}/restaurar", async (int id, AppDbContext db) =>
 {
-    var existente = equipamentos_excluidos.FirstOrDefault(e => e.Id == id);
+    var existente = await db.Equipamentos.IgnoreQueryFilters().FirstOrDefaultAsync(e => e.Id == id && e.Excluido);
 
     if (existente is null)
     {
@@ -91,37 +97,42 @@ app.MapPost("/equipamentos/{id:int}/restaurar", (int id) =>
         return Results.Conflict("Já existe um equipamento ativo com este id");
     }
 
-    equipamentos_excluidos.Remove(existente);
-    equipamento.Add(existente);
+    existente.Excluido = false;
+    await db.SaveChangesAsync();
 
     return Results.Ok(existente);
 });
 
 // PUT /equipamentos/2 -> substitui o item inteiro
-app.MapPut("/equipamentos/{id:int}", (int id, Equipamento eq) =>
+app.MapPut("/equipamentos/{id:int}", async (int id, Equipamento eq ,AppDbContext db) =>
 {
-    Equipamento? existente = equipamento.FirstOrDefault(e => e.Id == id);
+    var existente = await db.Equipamentos.FindAsync(id);
 
-    if (existente is null)
-    {
-        return Results.NotFound();
+    if (existente is null) {
+        return Results.NotFound();    
     }
 
-    if (string.IsNullOrWhiteSpace(eq.nome))
+    if (string.IsNullOrWhiteSpace(eq.nome) || string.IsNullOrWhiteSpace(eq.descricao))
     {
-        return Results.BadRequest("O 'nome' é obrigatório");
+        return Results.BadRequest("O 'nome' e 'descrição' são obrigatório");
+    }
+
+    var descricaoValida = new[] { "Novo", "Usado", "Seminovo", "Em uso" };
+    if (!descricaoValida.Contains(eq.descricao))
+    {
+        return Results.BadRequest("Descrição invalída!\n Utilize as seguintes descrições " + string.Join(", ", descricaoValida));
     }
 
     existente.nome = eq.nome;
     existente.descricao = eq.descricao;
-
+    await db.SaveChangesAsync();
     return Results.Ok(existente);
 });
 
 // PATCH /equipamentos/2 -> altera só os campos enviados
-app.MapPatch("/equipamentos/{id:int}", (int id, EquipamentoPatch eq) =>
+app.MapPatch("/equipamentos/{id:int}", async (int id, EquipamentoPatch eq, AppDbContext db) =>
 {
-    Equipamento? existente = equipamento.FirstOrDefault(e => e.Id == id);
+    var existente = await db.Equipamentos.FindAsync(id);
 
     if (existente is null)
     {
@@ -139,6 +150,11 @@ app.MapPatch("/equipamentos/{id:int}", (int id, EquipamentoPatch eq) =>
         return Results.BadRequest("O campo 'descricao' não pode ser vazio");
     }
 
+    var descricaoValida = new[] { "Novo", "Usado", "Seminovo", "Em uso" };
+    if (!descricaoValida.Contains(eq.descricao))
+    {
+        return Results.BadRequest("Descrição invalída!\n Utilize as seguintes descrições " + string.Join(", ", descricaoValida));
+    }
     if (eq.nome is not null)
     {
         existente.nome = eq.nome;
@@ -153,9 +169,9 @@ app.MapPatch("/equipamentos/{id:int}", (int id, EquipamentoPatch eq) =>
 });
 
 // DELETE /equipamentos/2 -> remove (soft delete)
-app.MapDelete("/equipamentos/{id:int}", (int id) =>
+app.MapDelete("/equipamentos/{id:int}", async (int id, AppDbContext db) =>
 {
-    Equipamento? existente = equipamento.FirstOrDefault(e => e.Id == id);
+    var existente = await db.Equipamentos.FindAsync(id);
 
     if (existente is null)
     {
@@ -167,8 +183,8 @@ app.MapDelete("/equipamentos/{id:int}", (int id) =>
         return Results.Conflict("Equipamento em uso não pode ser excluído");
     }
 
-    equipamentos_excluidos.Add(existente);
-    equipamento.Remove(existente);
+    existente.Excluido = true;
+    await db.SaveChangesAsync();
 
     return Results.NoContent();
 });

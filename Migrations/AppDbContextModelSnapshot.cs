@@ -29,6 +29,9 @@ namespace EquipamentosApi.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("Excluido")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("descricao")
                         .IsRequired()
                         .HasColumnType("text");
